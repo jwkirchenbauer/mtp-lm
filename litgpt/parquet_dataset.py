@@ -348,15 +348,16 @@ class ParquetStream(IterableDataset):
             # Create a buffer to hold data from all ranks
             # Ensure it's on the correct device and dtype
             global_buffer = torch.zeros(
-                (self.num_processes, *local_tensor.shape), 
-                device=self.torch_device, 
+                (self.num_processes, *local_tensor.shape),
+                device=self.torch_device,
                 dtype=local_tensor.dtype
             )
             # Place local data in the assigned slot
             global_buffer[self.process_rank] = local_tensor
-            
-            # Sum across all ranks
-            torch.distributed.all_reduce(global_buffer, op=torch.distributed.ReduceOp.SUM)
+
+            # Sum across all ranks (skip if distributed not initialized, e.g. single-GPU)
+            if torch.distributed.is_initialized():
+                torch.distributed.all_reduce(global_buffer, op=torch.distributed.ReduceOp.SUM)
             return global_buffer
 
         # --- RNG State Gathering ---

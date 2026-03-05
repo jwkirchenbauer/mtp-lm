@@ -1,0 +1,129 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: mtp-prep
+  namespace: default
+spec:
+  backoffLimit: 1
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: mtp-prep
+        image: localhost:5000/mtp-lm:latest
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          set -ex
+
+          export HF_HOME=/workspace/hf_cache
+          CKPT_DIR=/workspace/checkpoints
+          DATA_DIR=/workspace/data
+
+          # Clean up stale data from previous failed runs
+          rm -rf ${DATA_DIR}/processed/
+
+          # Step 1: Download Llama-3.2-1B from HuggingFace (if not already done)
+          if [ ! -f "${CKPT_DIR}/meta-llama/Llama-3.2-1B/config.json" ]; then
+            echo "=== Downloading Llama-3.2-1B ==="
+            python3 -c "
+          from huggingface_hub import snapshot_download
+          snapshot_download(
+              'unsloth/Llama-3.2-1B',
+              local_dir='${CKPT_DIR}/meta-llama/Llama-3.2-1B',
+              ignore_patterns=['*.gguf', 'original/*'],
+          )
+          print('Download complete.')
+          "
+          else
+            echo "=== Llama-3.2-1B already downloaded ==="
+          fi
+
+          # Step 2: Add MTP tokens (if not already done)
+          if [ ! -f "${CKPT_DIR}/meta-llama/Llama-3.2-1B-MTPV128384/lit_model.pth" ]; then
+            echo "=== Adding MTP tokens ==="
+            cd /opt/mtp-lm
+            python3 litgpt/scripts/add_mtp_tokens.py \
+              --model_path=${CKPT_DIR}/meta-llama/Llama-3.2-1B \
+              --output_dir=${CKPT_DIR}/meta-llama/Llama-3.2-1B-MTPV128384 \
+              --num_mtp_toks=32 \
+              --model_name=Llama-3.2-1B-MTPV128384
+          else
+            echo "=== MTP checkpoint already exists ==="
+          fi
+
+          echo "=== Checkpoint ready ==="
+          ls -la ${CKPT_DIR}/meta-llama/Llama-3.2-1B-MTPV128384/
+
+          cd /opt/mtp-lm
+
+          # Step 3: Pull raw datasets (download + template + save as parquet)
+          echo "=== Pulling raw train data ==="
+          torchrun --nproc_per_node=1 --standalone litgpt/pull_raw_datasets.py \
+            --srcs_config_file=config_hub/data/metamath_strat_split_plain_train.yaml \
+            --script_configs.hf_tokenizer=${CKPT_DIR}/meta-llama/Llama-3.2-1B-MTPV128384 \
+            --script_configs.raw_dir=${DATA_DIR}/processed/train/raw \
+            --script_configs.output_dir=${DATA_DIR}/processed/train \
+            --script_configs.num_raw_shards=4 \
+            --script_configs.num_proc_pull=4 \
+            --script_configs.rm_cache=true
+
+          echo "=== Pulling raw val data ==="
+          torchrun --nproc_per_node=1 --standalone litgpt/pull_raw_datasets.py \
+            --srcs_config_file=config_hub/data/metamath_strat_split_plain_val.yaml \
+            --script_configs.hf_tokenizer=${CKPT_DIR}/meta-llama/Llama-3.2-1B-MTPV128384 \
+            --script_configs.raw_dir=${DATA_DIR}/processed/val/raw \
+            --script_configs.output_dir=${DATA_DIR}/processed/val \
+            --script_configs.num_raw_shards=1 \
+            --script_configs.num_proc_pull=4 \
+            --script_configs.rm_cache=true
+
+          # Step 4: Tokenize train data
+          echo "=== Tokenizing train split ==="
+          torchrun --nproc_per_node=1 --standalone litgpt/p2p_tokenizer.py \
+            --srcs_config_file=config_hub/data/metamath_strat_split_plain_train.yaml \
+            --script_configs=config_hub/data/p2p_generic_metamath.yaml \
+            --script_configs.hf_tokenizer=${CKPT_DIR}/meta-llama/Llama-3.2-1B-MTPV128384 \
+            --script_configs.raw_dir=${DATA_DIR}/processed/train/raw \
+            --script_configs.output_dir=${DATA_DIR}/processed/train \
+            --script_configs.target_shard_num=4 \
+            --script_configs.num_raw_shards=4 \
+            --script_configs.target_block_size=160 \
+            --script_configs.pack_setting=no_pack
+
+          # Step 5: Tokenize val data
+          echo "=== Tokenizing val split ==="
+          torchrun --nproc_per_node=1 --standalone litgpt/p2p_tokenizer.py \
+            --srcs_config_file=config_hub/data/metamath_strat_split_plain_val.yaml \
+            --script_configs=config_hub/data/p2p_generic_metamath.yaml \
+            --script_configs.hf_tokenizer=${CKPT_DIR}/meta-llama/Llama-3.2-1B-MTPV128384 \
+            --script_configs.raw_dir=${DATA_DIR}/processed/val/raw \
+            --script_configs.output_dir=${DATA_DIR}/processed/val \
+            --script_configs.target_shard_num=1 \
+            --script_configs.num_raw_shards=1 \
+            --script_configs.target_block_size=160 \
+            --script_configs.pack_setting=no_pack
+
+          echo "=== Prep complete ==="
+          ls -la ${DATA_DIR}/processed/train/
+          ls -la ${DATA_DIR}/processed/val/
+        env:
+        - name: HF_TOKEN
+          value: "YOUR_HF_TOKEN"
+        - name: HF_HOME
+          value: /workspace/hf_cache
+        resources:
+          requests:
+            memory: 8Gi
+            nvidia.com/gpu: "1"
+          limits:
+            memory: 12Gi
+            nvidia.com/gpu: "1"
+        volumeMounts:
+        - name: workspace
+          mountPath: /workspace
+      volumes:
+      - name: workspace
+        hostPath:
+          path: /home/akshay/mtp-workspace
+          type: DirectoryOrCreate
