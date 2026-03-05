@@ -1011,6 +1011,26 @@ llama3_resized = [
         rope_base=500000,
         rope_adjustments=dict(factor=8.0, low_freq_factor=1.0, high_freq_factor=4.0, original_max_seq_len=8192),
     ),
+    # https://huggingface.co/meta-llama/Llama-3.2-1B/blob/main/config.json
+    dict(
+        name="Llama-3.2-1B-MTPV128384",
+        hf_config=dict(org="meta-llama", name="Llama-3.2-1B-MTPV128384"),
+        block_size=131072,
+        vocab_size=128000,
+        padded_vocab_size=128384,
+        n_layer=16,
+        n_embd=2048,
+        n_head=32,
+        n_query_groups=8,
+        rotary_percentage=1.0,
+        parallel_residual=False,
+        bias=False,
+        norm_class_name="RMSNorm",
+        mlp_class_name="LLaMAMLP",
+        intermediate_size=8192,
+        rope_base=500000,
+        rope_adjustments=dict(factor=32.0, low_freq_factor=1.0, high_freq_factor=4.0, original_max_seq_len=8192),
+    ),
 ]
 for c in llama3_resized:
     configs.append(c)

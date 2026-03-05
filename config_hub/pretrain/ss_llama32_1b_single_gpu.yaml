@@ -1,0 +1,58 @@
+# MTP Self-Distillation: Llama-3.2-1B on single RTX 5090
+# Adapted from paper's 8B/4xGH200 setup for consumer hardware
+
+model_name: Llama-3.2-1B-MTPV128384
+
+model_config:
+
+out_dir: /workspace/out
+
+precision: bf16-true
+
+initial_checkpoint_dir:
+
+resume: auto
+
+data: pqds
+
+train:
+  save_interval: 2000
+  log_interval: 10
+  global_batch_size: 64
+  micro_batch_size: 8
+  lr_warmup_steps: 1000
+  epochs:
+  max_tokens: 500000000
+  max_steps:
+  max_seq_length: 160
+  tie_embeddings: false
+  max_norm: 1.0
+  peak_lr: 1e-5
+  min_lr: 1e-6
+  lr_schedule: cosine
+  fabric_strategy: auto
+  do_compile: false
+
+eval:
+  interval: 1000
+  max_new_tokens:
+  max_iters: 1
+  initial_validation: true
+  final_validation: true
+
+optimizer:
+  class_path: torch.optim.AdamW
+  init_args:
+    lr:
+    weight_decay: 0.1
+    betas:
+      - 0.9
+      - 0.95
+
+devices: 1
+num_nodes: 1
+
+tokenizer_dir: /workspace/checkpoints/meta-llama/Llama-3.2-1B-MTPV128384
+
+logger_name: wandb
+seed: 42

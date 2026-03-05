@@ -1,0 +1,80 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: mtp-eval2
+  namespace: default
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: mtp-eval2
+        image: localhost:5000/mtp-lm:latest
+        imagePullPolicy: Always
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          set -ex
+
+          cd /opt/mtp-lm
+          OUTPUT_BASE=/workspace/outputs/eval
+          mkdir -p ${OUTPUT_BASE}
+
+          HF_CKPT=/workspace/outputs/hf_checkpoint
+
+          # Fix: rename model.pth to pytorch_model.bin if needed
+          if [ -f "${HF_CKPT}/model.pth" ]; then
+            echo "=== Renaming model.pth to pytorch_model.bin ==="
+            mv ${HF_CKPT}/model.pth ${HF_CKPT}/pytorch_model.bin
+          fi
+          ls -la ${HF_CKPT}/
+
+          echo "=== GPU info ==="
+          python3 -c "import torch; print(torch.cuda.get_device_name(0))"
+
+          # Eval 2: MTP k=1 (single token, quality check)
+          echo "=== Eval 2: MTP k=1 ==="
+          python3 -m lm_eval run \
+            --config /opt/mtp-lm/config_hub/lm_eval/our_mtp_k1.yaml \
+            --tasks gsm8k_cot \
+            --num_fewshot 8 \
+            2>&1 | tee ${OUTPUT_BASE}/mtp_k1.log
+
+          # Eval 3: MTP k=8 + ConfAdapt 90% (speedup test)
+          echo "=== Eval 3: MTP k=8 ConfAdapt 90% ==="
+          python3 -m lm_eval run \
+            --config /opt/mtp-lm/config_hub/lm_eval/our_mtp_k8_ca90.yaml \
+            --tasks gsm8k_cot \
+            --num_fewshot 8 \
+            2>&1 | tee ${OUTPUT_BASE}/mtp_k8_ca90.log
+
+          echo "=== All MTP evaluations complete ==="
+        env:
+        - name: HF_TOKEN
+          value: "YOUR_HF_TOKEN"
+        - name: HF_HOME
+          value: /workspace/hf_cache
+        - name: NVIDIA_VISIBLE_DEVICES
+          value: YOUR_GPU_UUID
+        resources:
+          requests:
+            memory: 12Gi
+            nvidia.com/gpu: "1"
+          limits:
+            memory: 14Gi
+            nvidia.com/gpu: "1"
+        volumeMounts:
+        - name: workspace
+          mountPath: /workspace
+        - name: dshm
+          mountPath: /dev/shm
+      volumes:
+      - name: workspace
+        hostPath:
+          path: /home/akshay/mtp-workspace
+          type: DirectoryOrCreate
+      - name: dshm
+        emptyDir:
+          medium: Memory
+          sizeLimit: 2Gi

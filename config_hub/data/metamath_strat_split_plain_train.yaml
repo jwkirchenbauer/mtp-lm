@@ -1,0 +1,7 @@
+###############################################################################
+metamath-strat-split-train:
+  address: jwkirchenbauer/metamathqa-grouped-split
+  split: train
+  template_fn: join_query_resp
+  category: gsm
+###############################################################################
