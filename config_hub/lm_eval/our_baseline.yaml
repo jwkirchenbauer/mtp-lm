@@ -1,0 +1,16 @@
+model: hf
+model_args:
+  pretrained: /workspace/checkpoints/meta-llama/Llama-3.2-1B-MTPV128384
+  dtype: float16
+
+gen_kwargs:
+  do_sample: false
+  until:
+  - "Q:"
+  - </s>
+  - <|end_of_text|>
+  - <|eot_id|>
+
+batch_size: 1
+output_path: /workspace/outputs/eval/baseline
+log_samples: true

@@ -1,0 +1,23 @@
+model: hf
+model_args:
+  pretrained: /workspace/outputs/hf_checkpoint
+  dtype: float16
+  trust_remote_code: true
+
+gen_kwargs:
+  do_sample: false
+  until:
+  - "Q:"
+  - </s>
+  - <|end_of_text|>
+  - <|eot_id|>
+  do_mtp: true
+  k_toks: 8
+  strategy: ["conf_adapt", 0.9]
+  mask_id: 128256
+  eos_id: 128001
+  include_prompt: true
+
+batch_size: 1
+output_path: /workspace/outputs/eval/mtp_k8_ca90
+log_samples: true
